@@ -1,0 +1,19 @@
+version: 1
+metadata:
+  name: pacs-test
+entries:
+  - identifiers:
+      name: test_group
+    model: authentik_core.group
+    attrs:
+      name: test_group
+  - identifiers:
+      username: test_user
+    model: authentik_core.user
+    attrs:
+      name: Test User
+      email: test@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, test_group]]

@@ -1,0 +1,200 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: pacs-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pacs_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-pacs_db}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./backend/migrations:/docker-entrypoint-initdb.d
+    networks: [ pacs-net ]
+
+  redis:
+    image: redis:7-alpine
+    container_name: pacs-redis
+    volumes:
+      - redis-data:/data
+    networks: [ pacs-net ]
+
+  minio:
+    image: minio/minio
+    container_name: pacs-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:-changeme}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "9005:9000" # S3 API -> use 9005 externally
+      - "9001:9001" # Web console
+    networks: [ pacs-net ]
+
+  orthanc:
+    image: orthancteam/orthanc:latest
+    container_name: pacs-orthanc
+    depends_on: [ postgres ]
+    environment:
+      ORTHANC__POSTGRESQL__HOST: postgres
+      ORTHANC__POSTGRESQL__DATABASE: ${POSTGRES_DB:-pacs_db}
+      ORTHANC__POSTGRESQL__USERNAME: ${POSTGRES_USER:-pacs_user}
+      ORTHANC__POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      ORTHANC__DICOM_WEB__ENABLE: "true"
+      ORTHANC__DICOM_WEB__ROOT: "/dicom-web/"
+      ORTHANC__DICOM_WEB__PUBLIC_ROOT: "/orthanc/dicom-web/"
+      ORTHANC__HTTP_SERVER_SECURE: "true"
+      ORTHANC__AUTHENTICATION_ENABLED: "false"
+      ORTHANC__REGISTERED_USERS: '{"orthanc": "orthanc"}'
+
+      ORTHANC__ORTHANC_EXPLORER_2__ENABLE: "true"
+      ORTHANC__ORTHANC_EXPLORER_2__UI_ENABLED: "true"
+      ORTHANC__ORTHANC_EXPLORER_2__ROOT: "/explorer/"
+      ORTHANC__ORTHANC_EXPLORER_2__IS_DEFAULT_ORTHANC_UI: "true"
+      ORTHANC__REMOTE_ACCESS_ALLOWED: "true"
+
+    ports:
+      - "8042:8042"
+    volumes:
+      - orthanc-data:/var/lib/orthanc/db
+    networks: [ pacs-net ]
+
+  backend:
+    build: ./backend
+    container_name: pacs-backend
+    depends_on: [ postgres, redis, orthanc ]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-pacs_user}:${POSTGRES_PASSWORD:-changeme}@postgres/${POSTGRES_DB:-pacs_db}
+      REDIS_URL: redis://redis:6379/0
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USERNAME: ${ORTHANC_USERNAME:-orthanc}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:-orthanc}
+      AUTHENTIK_INTERNAL_URL: http://authentik-server:9000
+      AUTHENTIK_PUBLIC_URL: http://localhost:9000
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USER: ${MINIO_USER:-minioadmin}
+      MINIO_PASSWORD: ${MINIO_PASSWORD:-changeme}
+    volumes:
+      - ./backend:/app
+    networks: [ pacs-net ]
+
+  sync-worker:
+    build: ./backend
+    container_name: pacs-sync-worker
+    command: python -m app.worker_main
+    depends_on: [ postgres, redis, orthanc ]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-pacs_user}:${POSTGRES_PASSWORD:-changeme}@postgres/${POSTGRES_DB:-pacs_db}
+      REDIS_URL: redis://redis:6379/0
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USERNAME: ${ORTHANC_USERNAME:-orthanc}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:-orthanc}
+      AUTHENTIK_INTERNAL_URL: http://authentik-server:9000
+      AUTHENTIK_PUBLIC_URL: http://localhost:9000
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USER: ${MINIO_USER:-minioadmin}
+      MINIO_PASSWORD: ${MINIO_PASSWORD:-changeme}
+    volumes:
+      - ./backend:/app
+    networks: [ pacs-net ]
+
+  celery-worker:
+    build: ./backend
+    container_name: pacs-celery-worker
+    command: celery -A app.workers.thumbnail_generator worker --loglevel=info
+    depends_on: [ redis, postgres, minio ]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-pacs_user}:${POSTGRES_PASSWORD:-changeme}@postgres/${POSTGRES_DB:-pacs_db}
+      REDIS_URL: redis://redis:6379/0
+      ORTHANC_URL: http://orthanc:8042
+      ORTHANC_USERNAME: ${ORTHANC_USERNAME:-orthanc}
+      ORTHANC_PASSWORD: ${ORTHANC_PASSWORD:-orthanc}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_USER: ${MINIO_USER:-minioadmin}
+      MINIO_PASSWORD: ${MINIO_PASSWORD:-changeme}
+    volumes:
+      - ./backend:/app
+    networks: [ pacs-net ]
+
+  frontend:
+    build: ./frontend
+    container_name: pacs-frontend
+    depends_on: [ backend ]
+    networks: [ pacs-net ]
+
+  ohif:
+    image: ohif/viewer:latest
+    container_name: pacs-ohif
+    volumes:
+      - ./app-config.js:/usr/share/nginx/html/app-config.js
+      - ./nginx/mime.types:/etc/nginx/mime.types:ro
+    networks: [ pacs-net ]
+
+
+  authentik-server:
+    image: ghcr.io/goauthentik/server:2024.2.2
+    container_name: authentik-server
+    command: server
+    environment:
+      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-pacs_user}
+      AUTHENTIK_POSTGRESQL__NAME: ${POSTGRES_DB:-pacs_db}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-changeme_long_random_string}
+    volumes:
+      - ./authentik/media:/media
+      - ./authentik/templates:/templates
+      - ./authentik/blueprints:/blueprints
+    networks: [ pacs-net ]
+    ports:
+      - "9000:9000"
+      - "9443:9443"
+    depends_on: [ postgres, redis ]
+
+  authentik-worker:
+    image: ghcr.io/goauthentik/server:2024.2.2
+    container_name: authentik-worker
+    command: worker
+    environment:
+      AUTHENTIK_REDIS__HOST: redis
+      AUTHENTIK_POSTGRESQL__HOST: postgres
+      AUTHENTIK_POSTGRESQL__USER: ${POSTGRES_USER:-pacs_user}
+      AUTHENTIK_POSTGRESQL__NAME: ${POSTGRES_DB:-pacs_db}
+      AUTHENTIK_POSTGRESQL__PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:-changeme_long_random_string}
+    user: root
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./authentik/media:/media
+      - ./authentik/templates:/templates
+      - ./authentik/blueprints:/blueprints
+    networks: [ pacs-net ]
+    depends_on: [ postgres, redis ]
+
+  nginx:
+    image: nginx:alpine
+    container_name: pacs-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/mime.types:/etc/nginx/mime.types:ro
+      - ./nginx/certs:/etc/nginx/certs
+    depends_on: [ backend, frontend, ohif, orthanc, authentik-server ]
+    networks: [ pacs-net ]
+
+volumes:
+  postgres-data:
+  redis-data:
+  minio-data:
+  orthanc-data:
+
+
+networks:
+  pacs-net:
+    driver: bridge

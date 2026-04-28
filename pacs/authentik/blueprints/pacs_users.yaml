@@ -1,0 +1,100 @@
+version: 1
+metadata:
+  name: pacs-users
+entries:
+  # Groups mapping to the requested application roles
+  - identifiers:
+      name: pacs_admin
+    model: authentik_core.group
+    attrs:
+      name: pacs_admin
+  - identifiers:
+      name: clinical_leaf
+    model: authentik_core.group
+    attrs:
+      name: clinical_leaf
+  - identifiers:
+      name: lead_radio
+    model: authentik_core.group
+    attrs:
+      name: lead_radio
+  - identifiers:
+      name: pacs_viewer
+    model: authentik_core.group
+    attrs:
+      name: pacs_viewer
+
+  # Users with requested usernames and groups
+  - identifiers:
+      username: pacs_admin
+    model: authentik_core.user
+    attrs:
+      name: System Administrator
+      email: admin@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, pacs_admin]]
+  - identifiers:
+      username: clinical_leaf
+    model: authentik_core.user
+    attrs:
+      name: Clinical Doctor
+      email: doctor@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, clinical_leaf]]
+  - identifiers:
+      username: lead_radio
+    model: authentik_core.user
+    attrs:
+      name: Radiologist Specialist
+      email: radio@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, lead_radio]]
+  - identifiers:
+      username: pacs_viewer
+    model: authentik_core.user
+    attrs:
+      name: Study Viewer
+      email: viewer@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, pacs_viewer]]
+
+  - identifiers:
+      username: dr_smith
+    model: authentik_core.user
+    attrs:
+      name: Dr. Smith
+      email: smith@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, clinical_leaf]]
+
+  - identifiers:
+      username: radio_admin
+    model: authentik_core.user
+    attrs:
+      name: Radiology Admin
+      email: radio_admin@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, lead_radio]]
+
+  - identifiers:
+      username: viewer_general
+    model: authentik_core.user
+    attrs:
+      name: General Viewer
+      email: general_viewer@pacs.local
+      is_active: true
+      path: users
+      groups:
+        - !Find [authentik_core.group, [name, pacs_viewer]]

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PACS System Diagrams</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 40px;
+            background-color: #f9f9f9;
+        }
+        .container {
+            max-width: 1000px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        h1, h2 {
+            color: #333;
+            text-align: center;
+        }
+        .diagram-section {
+            margin-bottom: 60px;
+            text-align: center;
+        }
+        /* Make mermaid charts larger */
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            margin-top: 20px;
+        }
+    </style>
+    <!-- Include Mermaid.js -->
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            securityLevel: 'loose',
+            flowchart: { useMaxWidth: false, htmlLabels: true }
+        });
+    </script>
+</head>
+<body>
+
+<div class="container">
+    <h1>PACS System Diagrams</h1>
+    <p style="text-align: center; color: #666;">You can right-click any of the diagrams below to copy or save them as images!</p>
+
+    <div class="diagram-section">
+        <h2>1. Context Flow Diagram (Level 0 DFD)</h2>
+        <div class="mermaid">
+flowchart TD
+    Admin([Administrator])
+    Radiologist([Radiologist / User])
+    Modality([DICOM Modalities / external])
+    ExternalSys([External Systems / Webhooks])
+
+    System{{PACS System}}
+
+    Admin -- Configs, User Mgmt --> System
+    System -- Logs, Status --> Admin
+
+    Radiologist -- Search, View, Report --> System
+    System -- Images, Worklists --> Radiologist
+
+    Modality -- DICOM C-STORE --> System
+    System -- C-ECHO Ack --> Modality
+
+    System -- Notification Payloads --> ExternalSys
+    ExternalSys -- External updates --> System
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>2. Data Flow Diagram (Level 1)</h2>
+        <div class="mermaid">
+flowchart TD
+    User([User/Radiologist])
+    Admin([System Admin])
+    Modality([Imaging Modalities])
+    
+    P1((1.0 Auth & Authz))
+    P2((2.0 Image Ingestion))
+    P3((3.0 Worklist Mgmt))
+    P4((4.0 Reporting Module))
+    P5((5.0 Share link Gen))
+    P6((6.0 Integrations))
+
+    D1[(DB: Audit & Users)]
+    D2[(DB: Studies & Series)]
+    D3[(DB: Worklist & Comments)]
+    D4[(DB: Reports)]
+    D5[(DB: Sharing & Keys)]
+    D6[(DB: Configs)]
+
+    User -->|Credentials| P1
+    P1 -->|Tokens| User
+    Admin -->|System Policies| P1
+    P1 --- D1
+    
+    Modality -->|DICOM Files| P2
+    P2 --- D2
+    
+    User -->|Metadata Search| P3
+    P3 --- D3
+    D3 -.-> D2
+
+    User -->|Diagnostic Text, Signatures| P4
+    P4 --- D4
+    D4 -.-> D3
+
+    User -->|Request Sharing| P5
+    P5 --- D5
+    
+    Admin -->|Webhook Config| P6
+    P6 --- D6
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>3. DFD Level 2 (Auth & Authorization)</h2>
+        <div class="mermaid">
+flowchart LR
+    User([User])
+    P1_1((1.1 Validate Login))
+    P1_2((1.2 Validate Permissions))
+    P1_3((1.3 Record Audit Log))
+    DB_Audit[(Audit Logs)]
+    Authentik[[OIDC Identity Provider]]
+
+    User -->|Username, Password| P1_1
+    P1_1 <-->|OIDC Token verification| Authentik
+    P1_1 -->|Session Token| User
+    
+    User -->|API Request + Token| P1_2
+    P1_2 -->|Authorized| User
+    P1_2 -->|Access Action| P1_3
+    P1_3 --> DB_Audit
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>4. DFD Level 2 (Image Ingestion)</h2>
+        <div class="mermaid">
+flowchart LR
+    Modality([Scanner Modality])
+    
+    P2_1((2.1 Receive DICOM))
+    P2_2((2.2 Parse DICOM Tags))
+    P2_3((2.3 Store Study Metadata))
+    P2_4((2.4 Dispatch Event))
+
+    DCM_Store[(Orthanc/MinIO)]
+    DB_Metadata[(Studies Metadata)]
+
+    Modality -->|DICOM File| P2_1
+    P2_1 -->|Raw DICOM| DCM_Store
+    P2_1 --> P2_2
+    P2_2 --> P2_3
+    P2_3 --> DB_Metadata
+    P2_3 --> P2_4
+    P2_4 -->|Trigger Webhooks| System([Webhook System])
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>5. DFD Level 2 (Worklist Mgmt)</h2>
+        <div class="mermaid">
+flowchart LR
+    User([Radiologist])
+    
+    P3_1((3.1 Query Studies))
+    P3_2((3.2 Assign Priority))
+    P3_3((3.3 Add Comment))
+    P3_4((3.4 Change Status))
+
+    DB_Worklist[(Worklist Items)]
+    DB_Comments[(Comments)]
+
+    User -->|Filter Parameters| P3_1
+    P3_1 <--> DB_Worklist
+    P3_1 -->|Study List| User
+    
+    User -->|Priority Data| P3_2
+    P3_2 --> DB_Worklist
+    
+    User -->|Text Comment| P3_3
+    P3_3 --> DB_Comments
+    
+    User -->|New Status| P3_4
+    P3_4 --> DB_Worklist
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>5.1 DFD Level 2 (Admin Role)</h2>
+        <div class="mermaid">
+flowchart TD
+    Admin([System Administrator])
+    
+    PA1((5.6.1 Manage Tenants & Sites))
+    PA2((5.6.2 Configure RBAC & Users))
+    PA3((5.6.3 Manage Integrations & Webhooks))
+    PA4((5.6.4 Review Audit Logs))
+
+    D_Tenant[(DB: Tenants & Sites)]
+    D_IAM[[Authentik IAM Provider]]
+    D_Webhooks[(DB: Webhook Configs)]
+    D_Audit[(DB: Audit Logs)]
+
+    Admin -->|Add/Remove Facilities| PA1
+    PA1 <--> D_Tenant
+    PA1 -->|Site Context| Admin
+
+    Admin -->|Assign Roles & Policies| PA2
+    PA2 <--> D_IAM
+    
+    Admin -->|Create Triggers| PA3
+    PA3 <--> D_Webhooks
+
+    Admin -->|Query HIPAA Traces| PA4
+    PA4 --- D_Audit
+    D_Audit -.->|Results| Admin
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>5.2 DFD Level 2 (Radiologist Role)</h2>
+        <div class="mermaid">
+flowchart TD
+    Rad([Radiologist])
+    
+    PR1(("5.7.1 View Assigned Worklist"))
+    PR2(("5.7.2 Load DICOM Viewer"))
+    PR3(("5.7.3 Draft & Sign Reports"))
+    PR4(("5.7.4 Request External Consult"))
+
+    D_WL[("DB: Worklist & Studies")]
+    S_VNA[("Orthanc VNA + WADO")]
+    D_Reports[("DB: Diagnostic Reports")]
+    D_Sharing[("DB: Token Links")]
+
+    Rad -->|Filter Criteria| PR1
+    PR1 <--> D_WL
+    PR1 -->|Patient Query Results| Rad
+
+    Rad -->|Select Patient Study| PR2
+    PR2 <-->|Fetch Frames| S_VNA
+    S_VNA -.->|Rendered Images| Rad
+
+    Rad -->|Enter Text, Assign Priority| PR3
+    PR3 <--> D_Reports
+    PR3 -.->|Lock Status| D_WL
+
+    Rad -->|Generate Temporary Link| PR4
+    PR4 --> D_Sharing
+    PR4 -->|Secure URL| Rad
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>5.3 DFD Level 2 (External Guest Role)</h2>
+        <div class="mermaid">
+flowchart TD
+    Ext([External Guest User])
+    
+    PE1((5.8.1 Authenticate Temporary Token))
+    PE2((5.8.2 View Anonymized Image Viewer))
+    PE3((5.8.3 Download Final PDF Report))
+
+    D_Tokens[(DB: Temporary Tokens)]
+    S_Proxy[[Reverse Proxy & Viewer App]]
+    D_Report[(DB: Signed Reports)]
+
+    Ext -->|Click Shared URL| PE1
+    PE1 <-->|Verify Expiry/Password| D_Tokens
+    PE1 -->|Auth Pass / Auth Fail| Ext
+    
+    Ext -->|Access Viewer| PE2
+    PE2 <-->|Restricted Frame Fetch| S_Proxy
+    S_Proxy -.->|Pixels/Metadata| Ext
+
+    Ext -->|Request PDF| PE3
+    PE3 <-->|Query if Signed| D_Report
+    D_Report -.->|Export File| Ext
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>6. Entity Relationship Diagram (ERD)</h2>
+        <div class="mermaid">
+erDiagram
+    TENANTS ||--o{ SITES : "has"
+    SITES ||--o{ STUDIES_METADATA : "hosts"
+    SITES ||--o{ WORKLIST_ITEMS : "filters"
+    
+    STUDIES_METADATA ||--o{ SERIES_METADATA : "contains"
+    STUDIES_METADATA ||--o{ WORKLIST_ITEMS : "tracked_via"
+    STUDIES_METADATA ||--o{ REPORTS : "has"
+    STUDIES_METADATA ||--o{ SHARE_LINKS : "shared_via"
+    
+    WORKLIST_ITEMS ||--o{ WORKLIST_COMMENTS : "has_logs"
+    WORKLIST_ITEMS ||--o{ REPORTS : "documented_by"
+    
+    INTEGRATION_CONFIGS ||--o{ INTEGRATION_LOGS : "generates"
+
+    TENANTS {
+        int id PK
+        string name
+        datetime created_at
+    }
+
+    SITES {
+        int id PK
+        int tenant_id FK
+        string name
+        text location
+    }
+
+    STUDIES_METADATA {
+        int id PK
+        string orthanc_id
+        string study_uid
+        string patient_name
+        string patient_id
+        date study_date
+        string modality
+        int site_id FK
+    }
+
+    SERIES_METADATA {
+        int id PK
+        int study_id FK
+        string orthanc_id
+        string series_uid
+    }
+
+    WORKLIST_ITEMS {
+        int id PK
+        int study_id FK
+        string status
+        string priority
+    }
+
+    WORKLIST_COMMENTS {
+        int id PK
+        int worklist_id FK
+        string user_id
+        text comment
+    }
+
+    REPORTS {
+        int id PK
+        int study_id FK
+        int worklist_id FK
+        string status
+        text content
+    }
+
+    SHARE_LINKS {
+        int id PK
+        int study_id FK
+        string token
+        datetime expires_at
+    }
+
+    AUDIT_LOG {
+        bigint id PK
+        string user_id
+        string action
+    }
+
+    INTEGRATION_CONFIGS {
+        int id PK
+        string name
+        boolean enabled
+    }
+
+    INTEGRATION_LOGS {
+        int id PK
+        int integration_config_id FK
+        string event_type
+        string status
+    }
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>7. Sequence Diagram: Image Ingestion Workflow</h2>
+        <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Modality as Scanner/Modality
+    participant VNA as Orthanc VNA
+    participant Webhook as PACS Webhook Listener
+    participant DB as System Database
+    
+    Modality->>VNA: C-STORE Request (Push Instances)
+    VNA-->>Modality: C-STORE Response (Ack)
+    Note over VNA: Internal Lua Script executing OnStoredInstance
+    VNA->>Webhook: POST /internal/sync (Sends Study/Series UIDs)
+    Webhook->>VNA: GET /studies/{id} (Ask for deeper metadata)
+    VNA-->>Webhook: Returns patient demographic JSON
+    Webhook->>DB: UPSERT STUDIES_METADATA
+    Webhook->>DB: INSERT WORKLIST_ITEMS (UNREAD)
+    Webhook-->>VNA: 200 OK Sync successful
+        </div>
+    </div>
+
+    <div class="diagram-section">
+        <h2>8. Sequence Diagram: Image Rendering Workflow</h2>
+        <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor User as Radiologist Profile
+    participant FE as React Dashboard
+    participant BE as FastAPI Backend
+    participant Viewer as OHIF Viewer Container
+    participant Auth as Authentik IAM
+    
+    User->>FE: Clicks "View Scope"
+    FE->>BE: GET /api/viewer-token (Req. JWT)
+    BE->>Auth: Validate Token Introspection
+    Auth-->>BE: Status OK
+    BE-->>FE: Return ephemeral viewer access grant
+    FE->>Viewer: Initialize App via IFRAME (w/ Grant + UID)
+    Viewer->>BE: DICOMweb Proxy Request (WADO-RS)
+    BE->>VNA: Retrieve raw DICOM instances/frames
+    VNA-->>Viewer: Return multipart/related streams
+    Viewer-->>User: Displays Radiological Images smoothly
+        </div>
+    </div>
+
+</div>
+
+</body>
+</html>
